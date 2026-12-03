@@ -105,6 +105,12 @@
   components:
   - type: SpawnPoint
     job_id: AU14JobCivilianCorporateLiaison
+  # RuMC edit start
+  # Юридический специалист использует спавн связного, пока у него нет своего.
+  - type: CMUSpawnPointExtraJobs
+    jobs:
+    - CMUJobCorporateLegalSpecialist
+  # RuMC edit end
   - type: Sprite
     state: syn_spawn
 

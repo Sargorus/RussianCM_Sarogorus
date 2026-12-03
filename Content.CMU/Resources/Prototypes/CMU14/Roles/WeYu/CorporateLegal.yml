@@ -36,7 +36,7 @@
     squad: CMUSquadWYCorporate
   name: cmu-job-name-corporate-legal-specialist
   description: cmu-job-description-corporate-legal-specialist
-  setPreference: false # CMU14: hidden for now, re-enable with true
+  setPreference: true # RuMC edit: доступен на картах, где выделен слот юристу
   playTimeTracker: CMUJobCorporateLegalSpecialist
   requirements:
   - !type:OverallPlaytimeRequirement
