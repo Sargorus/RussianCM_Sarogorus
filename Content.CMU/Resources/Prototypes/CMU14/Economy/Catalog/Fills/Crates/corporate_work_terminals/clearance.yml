@@ -1,0 +1,12 @@
+# RuMC edit start
+# Ящик с консолью допуска для корпоративного карго.
+- type: entity
+  parent: RMCSecureCaseStrapped
+  id: CMUCrateCorporateClearanceTerminal
+  name: clearance terminal crate
+  description: A sealed Weyland-Yutani crate with a clearance terminal. Open it with a crowbar, then anchor the console with a wrench.
+  components:
+  - type: CrateOpenable
+    spawn:
+    - id: CMUCorporateClearanceTerminal
+# RuMC edit end

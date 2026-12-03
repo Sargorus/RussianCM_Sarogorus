@@ -1,0 +1,12 @@
+# RuMC edit start
+# Ящик с консолью защищённых передач для корпоративного карго.
+- type: entity
+  parent: RMCSecureCaseStrapped
+  id: CMUCrateCorporateTransmissionsTerminal
+  name: secure transmissions terminal crate
+  description: A sealed Weyland-Yutani crate with a secure transmissions terminal. Open it with a crowbar, then anchor the console with a wrench.
+  components:
+  - type: CrateOpenable
+    spawn:
+    - id: CMUCorporateTransmissionsTerminal
+# RuMC edit end

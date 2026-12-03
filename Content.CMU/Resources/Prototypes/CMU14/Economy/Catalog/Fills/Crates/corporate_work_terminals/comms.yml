@@ -1,0 +1,12 @@
+# RuMC edit start
+# Ящик с консолью мониторинга связи для корпоративного карго.
+- type: entity
+  parent: RMCSecureCaseStrapped
+  id: CMUCrateCorporateCommsTerminal
+  name: communications monitoring terminal crate
+  description: A sealed Weyland-Yutani crate with a communications monitoring terminal. Open it with a crowbar, then anchor the console with a wrench.
+  components:
+  - type: CrateOpenable
+    spawn:
+    - id: CMUCorporateCommsTerminal
+# RuMC edit end
