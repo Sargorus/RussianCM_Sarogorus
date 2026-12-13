@@ -406,9 +406,7 @@ public sealed partial class ANPRCGarbleSystem : EntitySystem
 
     private EntityUid? GetReceiverAnprc(EntityUid headset)
     {
-        var wearer = Transform(headset).ParentUid;
-
-        if (!wearer.IsValid())
+        if (EntityManager.System<Content.Shared._RuCM.VoiceChat.PortableRadioSystem>().GetWearer(headset) is not { } wearer)
             return null;
 
         return TryComp(wearer, out WearingANPRCComponent? wearing)
@@ -418,7 +416,11 @@ public sealed partial class ANPRCGarbleSystem : EntitySystem
 
     private ChatMessage RebuildChatMessage(ChatMessage original, string garbledBody)
     {
-        var newWrapped = ReplaceMessageBody(original.WrappedMessage, original.Message, garbledBody);
+        // radio emotes carry an invisible marker in the message that the wrap leaves out
+        var newWrapped = ReplaceMessageBody(
+            original.WrappedMessage,
+            CMURadioEmote.Strip(original.Message),
+            CMURadioEmote.Strip(garbledBody));
 
         return new ChatMessage(
             original.Channel,

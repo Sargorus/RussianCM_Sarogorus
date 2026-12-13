@@ -266,9 +266,23 @@ public sealed partial class HumanoidProfileEditor
         window.OpenCenteredRight();
     }
 
+    private bool _jobsNeedRefresh; // CMU14: defer job rows while editing a different tab.
+
     public void RefreshJobs()
     {
         UpdateEventSideControls(); // CMU14
+        // CMU14: several profile and requirements updates can arrive before the player opens a role tab.
+        _jobsNeedRefresh = true;
+        RefreshJobSelectorsIfNeeded(TabContainer.CurrentTab);
+    }
+
+    private void RefreshJobSelectorsIfNeeded(int tab)
+    {
+        if (!_jobsNeedRefresh || tab is not (InsurgencyTabIndex or ColonyFallTabIndex or DistressSignalTabIndex or ForceOnForceTabIndex))
+            return;
+
+        _jobsNeedRefresh = false;
+        // CMU14 end
         foreach (var list in GetGamemodeJobLists())
             list.ReleaseChildren();
 
@@ -394,7 +408,7 @@ public sealed partial class HumanoidProfileEditor
         {
             selector.LockRequirements(reason);
         }
-        else if (Profile != null && job.IsSynthetic != Profile.Synthetic)
+        else if (Profile != null && job.IsSynthetic != Profile.Synthetic && !job.CMUAnyCharacter) // CMU14: Joes that others can unlock take any character
         {
             selector.LockRequirements(FormattedMessage.FromUnformatted(
                 Loc.GetString(job.IsSynthetic
@@ -736,6 +750,9 @@ public sealed partial class HumanoidProfileEditor
                 "Working Joe",
                 "Auxiliary",
                 "DroneOperator",
+                // cmu edit start
+                "MortarOperator",
+                // cmu edit end
                 "Nurse",
                 "EngineeringTech",
                 "Correspondent"))

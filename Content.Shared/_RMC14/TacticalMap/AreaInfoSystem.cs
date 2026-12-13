@@ -1,5 +1,7 @@
+using Content.Shared.CMU14.Radio; // CMU14: issued portable radios can be clipped.
 using Content.Shared.CMU14.ZLevels.Ordnance;
-using Content.Shared.CMU14.ZLevels.Core.Components; // CMU14
+// CMU14: use actual z-network membership for the physical roof readout.
+// using Content.Shared.CMU14.ZLevels.Core.Components;
 using Content.Shared._RMC14.Areas;
 using Content.Shared._RMC14.CCVar;
 using Content.Shared.Alert;
@@ -17,6 +19,7 @@ namespace Content.Shared._RMC14.TacticalMap;
 
 public sealed partial class AreaInfoSystem : EntitySystem
 {
+    [Dependency] private CMUVoiceRadioSystem _portableRadio = default!; // CMU14
     [Dependency] private AlertsSystem _alerts = default!;
     [Dependency] private InventorySystem _inv = default!;
     [Dependency] private IGameTiming _timing = default!;
@@ -37,6 +40,7 @@ public sealed partial class AreaInfoSystem : EntitySystem
     {
         SubscribeLocalEvent<GrantAreaInfoComponent, GotEquippedEvent>(OnGotEquipped);
         SubscribeLocalEvent<GrantAreaInfoComponent, GotUnequippedEvent>(OnGotUnequipped);
+        SubscribeLocalEvent<GrantAreaInfoComponent, CMUVoiceRadioMountEvent>(OnPortableRadioMount); // CMU14
         SubscribeLocalEvent<AreaInfoComponent, MapInitEvent>(OnMapInit);
         SubscribeLocalEvent<AreaInfoComponent, ComponentStartup>(OnStartup);
         SubscribeLocalEvent<AreaInfoComponent, ComponentShutdown>(OnShutdown);
@@ -59,6 +63,16 @@ public sealed partial class AreaInfoSystem : EntitySystem
         EnsureComp<AreaInfoComponent>(args.EquipTarget);
     }
 
+    // CMU14: preserve the issued equipment feature when the radio is moved to armor.
+    private void OnPortableRadioMount(Entity<GrantAreaInfoComponent> ent, ref CMUVoiceRadioMountEvent change)
+    {
+        if (change.Mounted)
+            EnsureComp<AreaInfoComponent>(change.Wearer);
+        else if (!_inv.TryGetInventoryEntity<GrantAreaInfoComponent>(change.Wearer, out _)
+            && !_portableRadio.HasMountedFeature<GrantAreaInfoComponent>(change.Wearer))
+            RemCompDeferred<AreaInfoComponent>(change.Wearer);
+    }
+
     private void OnGotUnequipped(Entity<GrantAreaInfoComponent> ent, ref GotUnequippedEvent args)
     {
         if (_timing.ApplyingState)
@@ -66,7 +80,8 @@ public sealed partial class AreaInfoSystem : EntitySystem
 
         if ((ent.Comp.Slots & args.SlotFlags) == 0)
             return;
-        if (!_inv.TryGetInventoryEntity<GrantAreaInfoComponent>(args.EquipTarget, out _))
+        if (!_inv.TryGetInventoryEntity<GrantAreaInfoComponent>(args.EquipTarget, out _)
+            && !_portableRadio.HasMountedFeature<GrantAreaInfoComponent>(args.EquipTarget)) // CMU14
             RemCompDeferred<AreaInfoComponent>(args.EquipTarget);
     }
     private void OnMapInit(Entity<AreaInfoComponent> ent, ref MapInitEvent args)
@@ -186,8 +201,20 @@ public sealed partial class AreaInfoSystem : EntitySystem
         }
 
         var coordinates = ent.Owner.ToCoordinates();
-        if (!_area.TryGetArea(coordinates, out var area, out var areaProto))
-            return (Loc.GetString("rmc-tacmap-alert-no-area"), 0, string.Empty);
+        // cmu edit start: nothing to report in nullspace (an entity being deleted or not yet placed).
+        if (TerminatingOrDeleted(ent) || Transform(ent).MapUid == null)
+            return null;
+        // cmu edit end
+        // cmu edit start: an unknown area still reports what can be used or hit here; the gates read the
+        // level stack and runtime protections, which do not need an area. Area-only rules default to open.
+        // if (!_area.TryGetArea(coordinates, out var area, out var areaProto))
+        //     return (Loc.GetString("rmc-tacmap-alert-no-area"), 0, string.Empty);
+        var hasArea = _area.TryGetArea(coordinates, out var area, out var areaProto);
+        var areaName = hasArea ? areaProto!.Name : Loc.GetString("rmc-tacmap-alert-no-area");
+        var noTunnel = hasArea && area!.Value.Comp.NoTunnel;
+        var unweedable = hasArea && area!.Value.Comp.Unweedable;
+        var resinAllowed = !hasArea || area!.Value.Comp.ResinAllowed;
+        // cmu edit end
 
         short ceilingLevel = 0;
         short severityToUse = 0;
@@ -208,12 +235,20 @@ public sealed partial class AreaInfoSystem : EntitySystem
         // CMU14: the gates carry the derived ceiling tier; the authored flags alone misreport under a derived roof.
         // var permissions = area.Value.Comp;
         // var canCAS = permissions.CAS && !roofing.BlocksCAS;
-        var canCAS = _area.CanCAS(coordinates);
+        // cmu edit start: on z-network maps CAS under a roof it can destroy strikes that roof; indestructible
+        // roofs, hive cores and pylons refuse it. Lasing follows the same rule there.
+        // var canCAS = _area.CanCAS(coordinates);
+        var onZNetwork = _area.CMUIsOnZNetwork(coordinates, out _);
+        var canCAS = onZNetwork ? _area.CMUCanCASTarget(coordinates) : _area.CanCAS(coordinates);
+        // cmu edit end
         var canSupplyDrop = _area.CanSupplyDrop(mapCoordinates);
         // var canMortarPlacement = permissions.MortarPlacement && !roofing.BlocksMortarPlacement;
         var canMortarPlacement = _area.CanMortarPlacement(coordinates);
         // var canLase = permissions.Lasing && !roofing.BlocksLase;
-        var canLase = _area.CanLase(coordinates);
+        // cmu edit start
+        // var canLase = _area.CanLase(coordinates);
+        var canLase = onZNetwork ? canCAS : _area.CanLase(coordinates);
+        // cmu edit end
         // var canMedevac = permissions.Medevac && !roofing.BlocksMedevac;
         var canMedevac = _area.CanMedevac(coordinates);
         // var canParadrop = permissions.Paradropping && !roofing.BlocksParadrop;
@@ -251,12 +286,16 @@ public sealed partial class AreaInfoSystem : EntitySystem
         }
 
         // CMU14 Begin: physical ceilings can collapse independently of an area's support restrictions.
-        bool? openToSky = HasComp<CMUZLevelMapComponent>(_transform.GetMap(ent.Owner))
+        // CMU14: use the same physical column as CAS. A painted area can outlive its roof.
+        // bool? openToSky = HasComp<CMUZLevelMapComponent>(_transform.GetMap(ent.Owner))
+        //     ? _topDownOrdnance.IsOpenToSky(mapCoordinates) && !_area.CMUHasAuthoredRoof(coordinates)
+        bool? openToSky = onZNetwork
             ? _topDownOrdnance.IsOpenToSky(mapCoordinates)
             : null;
-        if (openToSky == true)
-            severityToUse = 1;
-        else if (openToSky == false && ceilingLevel == 0)
+        // if (openToSky == true)
+        //     severityToUse = 1;
+        // else if (openToSky == false && ceilingLevel == 0)
+        if (openToSky == false && ceilingLevel == 0)
             severityToUse = 2;
         // CMU14 End
 
@@ -266,10 +305,16 @@ public sealed partial class AreaInfoSystem : EntitySystem
             canOrbitalBombard, orbitalBombardment is { Redirected: true }, canCAS, canSupplyDrop,
             canMortarFire, mortarFire is { Redirected: true }, canMortarPlacement, canLase,
             // CMU14: area.Value.Comp.Medevac, area.Value.Comp.Paradropping, area.Value.Comp.NoTunnel,
-            canMedevac, canParadrop, area.Value.Comp.NoTunnel,
-            area.Value.Comp.Unweedable, area.Value.Comp.ResinAllowed, openToSky); // CMU14
+            // cmu edit start
+            // canMedevac, canParadrop, area.Value.Comp.NoTunnel,
+            // area.Value.Comp.Unweedable, area.Value.Comp.ResinAllowed, openToSky); // CMU14
+            canMedevac, canParadrop, noTunnel, unweedable, resinAllowed, openToSky);
+            // cmu edit end
         if (ent.Comp.LastRestrictionState == restrictionState && ent.Comp.LastRestrictionText is { } cachedRestrictions)
-            return (areaProto.Name, severityToUse, cachedRestrictions);
+            // cmu edit start
+            // return (areaProto.Name, severityToUse, cachedRestrictions);
+            return (areaName, severityToUse, cachedRestrictions);
+            // cmu edit end
 
         // Build the restrictions string with clean formatting
         var allowedActions = new List<string>();
@@ -280,10 +325,17 @@ public sealed partial class AreaInfoSystem : EntitySystem
         else
             restrictedActions.Add("Orbital Strike");
 
+        // cmu edit start: say when CAS would hit the roof above rather than this spot.
+        // if (canCAS)
+        //     allowedActions.Add("Close Air Support");
         if (canCAS)
-            allowedActions.Add("Close Air Support");
+            // CMU14: the roof stops ordinary rounds. Some current munitions have a penetration exception.
+            // allowedActions.Add(openToSky == false ? "Close Air Support (hits roof above)" : "Close Air Support");
+            allowedActions.Add(openToSky == false ? Loc.GetString("cmu-area-cas-roof-impact") : "Close Air Support");
+        // cmu edit end
         else
-            restrictedActions.Add("Close Air Support");
+            restrictedActions.Add(Loc.GetString(hasHiveCoreProtection ? "cmu-cas-blocked-core" :
+                hasPylonProtection ? "cmu-cas-blocked-pylon" : "cmu-cas-blocked-cover")); // CMU14
 
         if (canSupplyDrop)
             allowedActions.Add("Supply Drops");
@@ -318,11 +370,16 @@ public sealed partial class AreaInfoSystem : EntitySystem
             restrictedActions.Add("Paradropping");
 
         // Add special restrictions
-        if (area.Value.Comp.NoTunnel)
+        // cmu edit start
+        // if (area.Value.Comp.NoTunnel)
+        if (noTunnel)
             restrictedActions.Add("Tunneling");
-        if (area.Value.Comp.Unweedable)
+        // if (area.Value.Comp.Unweedable)
+        if (unweedable)
             restrictedActions.Add("Weed Placement");
-        else if (!area.Value.Comp.ResinAllowed)
+        // else if (!area.Value.Comp.ResinAllowed)
+        else if (!resinAllowed)
+        // cmu edit end
             restrictedActions.Add("Resin Structures");
 
         var protectionSource = "";
@@ -352,14 +409,22 @@ public sealed partial class AreaInfoSystem : EntitySystem
 
         ent.Comp.LastRestrictionState = restrictionState;
         ent.Comp.LastRestrictionText = restrictionsStr;
-        return (areaProto.Name, severityToUse, restrictionsStr);
+        // cmu edit start
+        // return (areaProto.Name, severityToUse, restrictionsStr);
+        return (areaName, severityToUse, restrictionsStr);
+        // cmu edit end
     }
 
     private static string GetOrdnanceActionLabel(string label, CMUTopDownOrdnanceResult? result)
     {
+        // cmu edit start: a redirected strike lands on a higher level, so say so plainly.
+        // return result is { Redirected: true }
+        //     ? $"{label} (top-down)"
+        //     : label;
         return result is { Redirected: true }
-            ? $"{label} (top-down)"
+            ? $"{label} (hits roof above)"
             : label;
+        // cmu edit end
     }
 
     // CMU14 method: retain roof-scan diagnostics for the combined permission pass.

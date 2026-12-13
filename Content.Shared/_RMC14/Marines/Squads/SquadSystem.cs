@@ -1,3 +1,4 @@
+using Content.Shared.CMU14.Intel; // CMU14
 using System.Collections.Immutable;
 using System.Linq;
 using Content.Shared._RMC14.Admin;
@@ -603,12 +604,10 @@ public sealed partial class SquadSystem : EntitySystem
 
     private void AdjustCommonKeyForMember(EntityUid marine, ProtoId<RadioChannelPrototype>? removeRadio, ProtoId<RadioChannelPrototype>? addRadio)
     {
-        var slots = _inventory.GetSlotEnumerator(marine, SlotFlags.EARS);
-        while (slots.MoveNext(out var slot))
+        // CMU14: portable radios can be held or clipped onto armor.
+        var radios = EntityManager.System<Content.Shared._RuCM.VoiceChat.PortableRadioSystem>();
+        foreach (var headset in radios.EnumeratePersonalRadios(marine))
         {
-            if (slot.ContainedEntity is not { } headset)
-                continue;
-
             if (!TryComp(headset, out Content.Shared.Radio.Components.EncryptionKeyHolderComponent? holder))
                 continue;
 
@@ -816,12 +815,10 @@ public sealed partial class SquadSystem : EntitySystem
         _marineOrders.EnsureOrderActions((toPromote.Owner, orders));
 
         var squad = toPromote.Comp?.Squad;
-        var slots = _inventory.GetSlotEnumerator(toPromote.Owner, SlotFlags.EARS);
-        while (slots.MoveNext(out var slot))
+        // CMU14: preserve squad leader radio grants for portable radios.
+        var radios = EntityManager.System<Content.Shared._RuCM.VoiceChat.PortableRadioSystem>();
+        foreach (var contained in radios.EnumeratePersonalRadios(toPromote.Owner))
         {
-            if (slot.ContainedEntity is not { } contained)
-                continue;
-
             if (squad != null && TryComp(contained, out EncryptionKeyHolderComponent? holder))
             {
                 newLeader.Headset = contained;
@@ -1004,6 +1001,9 @@ public sealed partial class SquadSystem : EntitySystem
     public bool TryGetSquadMemberColor(EntityUid entity, out Color color, bool accessible = false)
     {
         color = default;
+
+        if (EntityManager.IsUndercover(entity)) // CMU14: hide squad colors in speech
+            return false;
 
         if (!TryComp(entity, out SquadMemberComponent? comp))
             return false;

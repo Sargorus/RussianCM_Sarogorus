@@ -5,6 +5,10 @@ namespace Content.Shared.CMU14.Input;
 [KeyFunctions]
 public sealed class CMUKeyFunctions
 {
+    public static readonly BoundKeyFunction CMUTalkLocal = "CMUTalkLocal";
+    public static readonly BoundKeyFunction CMUTalkRadio = "CMUTalkRadio";
+    public static readonly BoundKeyFunction CMUVoiceChat = "CMUVoiceChat";
+
     public static readonly BoundKeyFunction CMUOpenPhraseWheel = "CMUOpenPhraseWheel";
     public static readonly BoundKeyFunction CMUToggleFirstPersonMouse = "CMUToggleFirstPersonMouse";
     public static readonly BoundKeyFunction CMUCycleBodyZoneTarget = "CMUCycleBodyZoneTarget";
@@ -19,6 +23,7 @@ public sealed class CMUKeyFunctions
     public static readonly BoundKeyFunction CMUOpenMedicalCraftingMenu = "CMUOpenMedicalCraftingMenu";
     public static readonly BoundKeyFunction CMUToggleShootDownZLevel = "CMUToggleShootDownZLevel";
     public static readonly BoundKeyFunction CMUOpenWornStorage = "CMUOpenWornStorage";
+    public static readonly BoundKeyFunction CMUBraceWeapon = "CMUBraceWeapon";
 
     public static readonly BoundKeyFunction CMUGunshipForward = "CMUGunshipForward";
     public static readonly BoundKeyFunction CMUGunshipBack = "CMUGunshipBack";

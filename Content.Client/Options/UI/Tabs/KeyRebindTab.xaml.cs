@@ -265,6 +265,7 @@ namespace Content.Client.Options.UI.Tabs
             AddButton(CMKeyFunctions.CMHolsterTertiary);
             AddButton(CMKeyFunctions.CMHolsterQuaternary);
             AddButton(CMUKeyFunctions.CMUOpenWornStorage); // CMU14
+            AddButton(CMUKeyFunctions.CMUBraceWeapon); // CMU14
             AddToggleCvarCheckBox("ui-options-cmu-click-opens-worn-storage", CMUInventoryCVars.ClickOpensWornStorage); // CMU14
             AddButton(CMKeyFunctions.RMCPickUpDroppedItems);
             AddButton(CMKeyFunctions.RMCInteractWithOtherHand);
@@ -435,6 +436,9 @@ namespace Content.Client.Options.UI.Tabs
             AddButton(ContentKeyFunctions.FocusEmote);
             AddButton(ContentKeyFunctions.FocusWhisperChat);
             AddButton(ContentKeyFunctions.FocusRadio);
+            AddButton(CMUKeyFunctions.CMUTalkLocal); // CMU14
+            AddButton(CMUKeyFunctions.CMUTalkRadio); // CMU14
+            AddButton(CMUKeyFunctions.CMUVoiceChat); // CMU14
             AddButton(ContentKeyFunctions.FocusLOOC);
             AddButton(ContentKeyFunctions.FocusOOC);
             AddButton(ContentKeyFunctions.FocusAdminChat);

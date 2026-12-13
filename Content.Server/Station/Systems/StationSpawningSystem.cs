@@ -96,8 +96,10 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
         PlatoonJobClasses.ToFrozenDictionary(v => v, v => v.ToString());
 
     // Round-robin rotation indices for squads per side
-    private readonly string[] _govforSquads = { "SquadGovfor", "SquadGovforBravo", "SquadGovforCharlie" };
-    private readonly string[] _opforSquads = { "SquadOpfor", "SquadOpforBravo", "SquadOpforCharlie" };
+    // cmu edit start: shared with the lobby squad preference, which maps squads across sides by index
+    private readonly string[] _govforSquads = Content.Shared.CMU14.Squads.Preference.CMUPlatoonSquads.Govfor;
+    private readonly string[] _opforSquads = Content.Shared.CMU14.Squads.Preference.CMUPlatoonSquads.Opfor;
+    // cmu edit end
     // cmu edit start: replaced by CMUPickSquad
     // private int _govforNextSquadIndex;
     // private int _opforNextSquadIndex;
@@ -131,6 +133,9 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
         "AuxTech",
         "CombatCorrespondent",
         "DroneOperator",
+        // cmu edit start: mortar operator joins the auxiliary squad
+        "MortarOperator",
+        // cmu edit end
         "EngineeringTech",
         "IntelOfficer",
         "JuniorOfficer",
@@ -352,6 +357,7 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
 
             ApplyRegulationAppearance(jobEntity, profile);
             ApplyTeamFaction(jobEntity, team);
+            EntityManager.System<Content.Server.Radio.EntitySystems.HeadsetSystem>().IssuePersonalRadio(jobEntity);
 
             if (HasComp<YautjaComponent>(jobEntity) &&
                 !IsBadBloodFactionMember(jobEntity))
@@ -416,13 +422,12 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
         {
             var origGear = _prototypeManager.Index<StartingGearPrototype>(originalPrototype.StartingGear);
             // var newGear intentionally unused
-            // Remove current headset (if any)
-            if (InventorySystem.TryGetSlotEntity(entity.Value, "ears", out var currentHeadset))
+            // CMU14: replacement job gear must preserve the original job's radio assignment.
+            if (InventorySystem.TryGetSlotEntity(entity.Value, "ears", out var currentHeadset)
+                && HasComp<Content.Shared.Radio.Components.HeadsetComponent>(currentHeadset))
                 Del(currentHeadset.Value);
 
-            // Always check if the ears slot is empty after equipping new starting gear
-            var hasHeadset = InventorySystem.TryGetSlotEntity(entity.Value, "ears", out var _);
-            if (!hasHeadset && origGear.Equipment.TryGetValue("ears", out var headsetId))
+            if (origGear.Equipment.TryGetValue("ears", out var headsetId))
             {
                 var headset = Spawn(headsetId, Comp<TransformComponent>(entity.Value).Coordinates);
                 InventorySystem.TryEquip(entity.Value, headset, "ears");
@@ -505,8 +510,10 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
         // cmu edit end
 
         ApplyTeamFaction(entity.Value, team);
+        EntityManager.System<Content.Server.Radio.EntitySystems.HeadsetSystem>().IssuePersonalRadio(entity.Value);
         return entity.Value;
     }
+
 
     private void AssignRoundStartSquad(
         EntityUid entity,
@@ -530,17 +537,19 @@ public sealed partial class StationSpawningSystem : SharedStationSpawningSystem
             protoId = team == "govfor" ? "SquadGovforIntel" : "SquadOpforIntel";
         else
         {
-            // cmu edit start: one squad leader per squad, special roles spread evenly, riflemen fill the smallest squad
-            var candidates = team == "govfor" ? _govforSquads : _opforSquads;
-            var isSergeant = IsSquadLeaderRole(originalPrototype, originalJobId);
-
-            // Squad preference is no longer offered, so it is ignored here.
-            protoId = CMUPickSquad(candidates, job, originalPrototype, originalJobId, isSergeant);
-            // cmu edit end
-
-            // cmu edit start: reserved Foxtrot squad slots
+            // cmu edit start: the Foxtrot squad opt-in wins first; otherwise one squad leader per squad,
+            // special roles spread evenly, riflemen fill the smallest squad, each honoring the squad preference
+            // where it keeps the platoon organized
             if (CMUTryPickFoxtrotSquad(station, originalJobId, profile, out var foxtrotSquad))
+            {
                 protoId = foxtrotSquad;
+            }
+            else
+            {
+                var candidates = team == "govfor" ? _govforSquads : _opforSquads;
+                var isSergeant = IsSquadLeaderRole(originalPrototype, originalJobId);
+                protoId = CMUPickSquad(candidates, job, originalPrototype, originalJobId, isSergeant, profile);
+            }
             // cmu edit end
         }
 

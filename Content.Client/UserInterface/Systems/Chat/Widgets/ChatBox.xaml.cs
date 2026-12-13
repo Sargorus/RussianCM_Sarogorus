@@ -79,6 +79,7 @@ public partial class ChatBox : UIWidget
     private const int ChatBandInset = 10;
 
     private bool _syncingFilter;
+    private bool _filterPopupNeedsSync; // CMU14: apply pending settings before the popup opens.
     private bool LegacyPresentation => _forceLegacyPresentation || _legacyChatEnabled;
     /// <summary>
     ///     Body colour when <c>chat.color_whole_message</c> is off, so only the prefix carries the
@@ -127,10 +128,54 @@ public partial class ChatBox : UIWidget
     private HashSet<string> _whitelist = BuildMarkupWhitelist(StyleNano.CrtUiEnabled);
     // RMC14
 
+    private bool _holdingOoc;
+
+    private void ReleaseOoc()
+    {
+        if (!_holdingOoc)
+            return;
+        _holdingOoc = false;
+        if (_entManager.EntitySysManager.TryGetEntitySystem<Content.Client._RuCM.VoiceChat.VoiceChatSystem>(out var voice))
+            voice.HoldOoc(false);
+    }
+
+    protected override void ExitedTree()
+    {
+        ReleaseOoc();
+        base.ExitedTree();
+    }
+
+    protected override void FrameUpdate(Robust.Shared.Timing.FrameEventArgs args)
+    {
+        base.FrameUpdate(args);
+        if (SelectedChannel != ChatSelectChannel.OOC
+            || !_entManager.EntitySysManager.TryGetEntitySystem<Content.Client._RuCM.VoiceChat.VoiceChatSystem>(out var voice)
+            || !voice.OocEnabled || !voice.Available)
+        {
+            VoiceOoc.Visible = false;
+            ReleaseOoc();
+            return;
+        }
+        VoiceOoc.Visible = true;
+        var sending = voice.Transmitting == Content.Shared._RuCM.VoiceChat.VoiceRoute.Ooc;
+        VoiceOoc.Text = Loc.GetString(sending ? "rucm-ooc-live" : "rucm-ooc-hold");
+        VoiceOoc.Modulate = sending ? Color.FromHex("#FFA384") : Color.White;
+    }
+
     public ChatBox()
     {
         RobustXamlLoader.Load(this);
         _sawmill = _log.GetSawmill("chat");
+        VoiceOoc.OnButtonDown += _ =>
+        {
+            if (SelectedChannel != ChatSelectChannel.OOC ||
+                !_entManager.EntitySysManager.TryGetEntitySystem<Content.Client._RuCM.VoiceChat.VoiceChatSystem>(out var voice))
+                return;
+            voice.HoldOoc(true);
+            _holdingOoc = voice.Transmitting == Content.Shared._RuCM.VoiceChat.VoiceRoute.Ooc;
+        };
+        VoiceOoc.OnButtonUp += _ => ReleaseOoc();
+        VoiceOoc.OnMouseExited += _ => ReleaseOoc();
 
         ChatInput.Input.OnTextEntered += OnTextEntered;
         ChatInput.Input.OnKeyBindDown += OnInputKeyBindDown;
@@ -139,6 +184,7 @@ public partial class ChatBox : UIWidget
         ChatInput.Input.OnFocusExit += OnFocusExit;
         ChatInput.ChannelSelector.OnChannelSelect += OnChannelSelect;
         ChatInput.FilterButton.Popup.OnChannelFilter += OnChannelFilter;
+        ChatInput.FilterButton.Popup.OnPopupOpen += ApplyPendingFilterSettings; // CMU14
         // cmu edit start
         ChatInput.SearchButton.OnToggled += OnSearchToggled;
         ChatInput.SearchInput.OnTextChanged += OnSearchTextChanged;
@@ -910,6 +956,19 @@ public partial class ChatBox : UIWidget
 
     private void SyncFilterPopup()
     {
+        // CMU14: each settings refresh builds tab, radio and style rows. Coalesce hidden refreshes.
+        _filterPopupNeedsSync = true;
+        if (ChatInput.FilterButton.Popup.Visible)
+            ApplyPendingFilterSettings();
+    }
+
+    private void ApplyPendingFilterSettings()
+    {
+        if (!_filterPopupNeedsSync)
+            return;
+
+        _filterPopupNeedsSync = false;
+        // CMU14 end
         var activeTab = GetActiveTab();
         var available = _controller.FilterableChannels;
 
@@ -1856,6 +1915,7 @@ public partial class ChatBox : UIWidget
         ChatInput.Input.OnFocusExit -= OnFocusExit;
         ChatInput.ChannelSelector.OnChannelSelect -= OnChannelSelect;
         ChatInput.FilterButton.Popup.OnChannelFilter -= OnChannelFilter;
+        ChatInput.FilterButton.Popup.OnPopupOpen -= ApplyPendingFilterSettings; // CMU14
         // cmu edit start
         ChatInput.SearchButton.OnToggled -= OnSearchToggled;
         ChatInput.SearchInput.OnTextChanged -= OnSearchTextChanged;
